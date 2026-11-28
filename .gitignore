@@ -1,0 +1,57 @@
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Secrets and Telegram session files
+.env
+*.session
+*.session-journal
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Optional: uncomment to avoid committing large trained models
+# models/*.joblib
+
+# Reports are tracked for demo; local clutter
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Raw scraped data (can be large)
+data/raw/*.csv
+!data/raw/.gitkeep
