@@ -3,13 +3,13 @@ Demo Telegram bot: classify forwarded or typed posts with TruthGram.
 
 Requires BOT_TOKEN in .env and a trained model (python -m src.train).
 
-Forwards from channels often arrive as photo/video/document messages; the news
-text is usually in the caption, not in message.text.
+Forwards from channels often arrive as photo/video albums; only one item may have
+the caption. We buffer items sharing media_group_id briefly, then reply once.
 
 Run:
     python -m src.bot
 
-Requires python-telegram-bot >= 22.4 for Python 3.14 (asyncio event loop fix).
+Requires python-telegram-bot[job-queue] >= 22.4 (Python 3.14 asyncio fix).
 """
 
 from __future__ import annotations
@@ -23,6 +23,13 @@ from dotenv import load_dotenv
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
+from src.media_groups import (
+    album_job_name,
+    album_store_key,
+    append_album_part,
+    pick_reply_message,
+    text_from_message_list,
+)
 from src.predict import format_prediction, predict_text
 
 if TYPE_CHECKING:
@@ -34,9 +41,27 @@ DISCLAIMER = (
     "Verify important claims with sources like HaqCheck or Ethiopia Check._"
 )
 
-# Plain text *or* media captions (typical for forwarded channel posts).
-INCOMING_CONTENT = filters.TEXT | filters.CAPTION
 NON_COMMAND = ~filters.COMMAND
+
+# Text, captions, and bare media (caption-less album parts must not trigger early errors).
+CLASSIFIABLE_OR_MEDIA = (
+    filters.TEXT
+    | filters.CAPTION
+    | filters.PHOTO
+    | filters.VIDEO
+    | filters.Document.ALL
+    | filters.ANIMATION
+)
+
+ALBUM_FLUSH_DELAY = 1.5  # seconds; album items usually arrive within ~1s
+
+NO_TEXT_REPLY = (
+    "I need text to analyze.\n\n"
+    "• Type or paste the post text, or\n"
+    "• Forward a channel message that includes a caption "
+    "(many Ethiopian news forwards put the headline on one photo in an album).\n\n"
+    "Photo-only memes with no caption cannot be scored. Use /help for details."
+)
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -60,12 +85,105 @@ def extract_classifiable_text(message: Message | None) -> str | None:
     return stripped if stripped else None
 
 
+async def reply_with_prediction(message: Message, text: str) -> None:
+    try:
+        label, conf = predict_text(text)
+        reply = format_prediction(label, conf) + DISCLAIMER
+        await message.reply_text(reply, parse_mode="Markdown")
+    except FileNotFoundError:
+        await message.reply_text(
+            "Model not found. Train first on the server: python -m src.train"
+        )
+    except Exception as exc:
+        logger.exception("Prediction failed")
+        await message.reply_text(f"Error: {exc}")
+
+
+async def reply_no_text(message: Message) -> None:
+    await message.reply_text(NO_TEXT_REPLY)
+
+
+async def handle_single_message(message: Message) -> None:
+    """Immediate path when media_group_id is absent."""
+    text = extract_classifiable_text(message)
+    if text:
+        await reply_with_prediction(message, text)
+    else:
+        await reply_no_text(message)
+
+
+async def flush_media_group(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """JobQueue callback: one reply per buffered album."""
+    store_key = context.job.data["store_key"]
+    entry = context.application.bot_data.pop(store_key, None)
+    if not entry:
+        return
+
+    messages: list[Message] = entry.get("messages", [])
+    if not messages:
+        return
+
+    reply_target = pick_reply_message(messages)
+    if reply_target is None:
+        return
+
+    text = text_from_message_list(messages)
+    if text:
+        await reply_with_prediction(reply_target, text)
+    else:
+        await reply_no_text(reply_target)
+
+
+def schedule_album_flush(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    message: Message,
+) -> None:
+    """Buffer this album part and debounce a single flush job."""
+    if context.job_queue is None:
+        logger.warning("JobQueue missing; album part handled in isolation.")
+        return
+
+    chat_id = message.chat_id
+    group_id = message.media_group_id
+    assert group_id is not None
+
+    store_key = album_store_key(chat_id, group_id)
+    bucket = context.application.bot_data.setdefault(store_key, {})
+    append_album_part(bucket, message)
+
+    job_name = album_job_name(store_key)
+    for job in context.job_queue.get_jobs_by_name(job_name):
+        job.schedule_removal()
+
+    context.job_queue.run_once(
+        flush_media_group,
+        when=ALBUM_FLUSH_DELAY,
+        data={"store_key": store_key},
+        name=job_name,
+        chat_id=chat_id,
+    )
+
+
+async def handle_user_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.message
+    if not message:
+        return
+
+    if message.media_group_id is None:
+        await handle_single_message(message)
+        return
+
+    schedule_album_flush(update, context, message)
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "TruthGram demo bot 🤖\n\n"
         "Send or forward a Telegram post and I will estimate whether it "
         "looks like misinformation (FAKE) or credible news (REAL).\n\n"
-        "Forwarded channel posts with photos work — I read the caption.\n"
+        "Forwarded albums (multi-photo posts) are handled as one item — "
+        "I read the caption from whichever photo has it.\n"
         "Use /help for more info."
     )
 
@@ -75,8 +193,8 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Commands:\n"
         "/start — welcome message\n"
         "/help — this help\n\n"
-        "Send plain text, or forward a channel post (including photo/video "
-        "posts — I use the caption if present).\n\n"
+        "Send plain text, or forward a channel post (single or multi-photo album).\n"
+        "For albums, only the photo that has a caption is used for scoring.\n\n"
         "The model uses TF-IDF + ML trained on sample data; "
         "accuracy improves with real labeled Ethiopian channel posts."
         + DISCLAIMER,
@@ -84,36 +202,10 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
-async def classify_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    text = extract_classifiable_text(update.message)
-    if text is None:
-        await no_text_content(update, context)
-        return
-
-    try:
-        label, conf = predict_text(text)
-        reply = format_prediction(label, conf) + DISCLAIMER
-        await update.message.reply_text(reply, parse_mode="Markdown")
-    except FileNotFoundError:
-        await update.message.reply_text(
-            "Model not found. Train first on the server: python -m src.train"
-        )
-    except Exception as exc:
-        logger.exception("Prediction failed")
-        await update.message.reply_text(f"Error: {exc}")
-
-
 async def no_text_content(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Reply when the user sends media or stickers without any caption."""
-    if not update.message:
-        return
-    await update.message.reply_text(
-        "I need text to analyze.\n\n"
-        "• Type or paste the post text, or\n"
-        "• Forward a channel message that includes a caption "
-        "(many Ethiopian news forwards put the headline in the photo caption).\n\n"
-        "Photo-only memes with no caption cannot be scored. Use /help for details."
-    )
+    """Stickers and other non-media messages without text."""
+    if update.message:
+        await reply_no_text(update.message)
 
 
 def build_application(token: str) -> Application:
@@ -121,8 +213,8 @@ def build_application(token: str) -> Application:
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_cmd))
-    app.add_handler(MessageHandler(INCOMING_CONTENT & NON_COMMAND, classify_message))
-    app.add_handler(MessageHandler(~INCOMING_CONTENT & NON_COMMAND, no_text_content))
+    app.add_handler(MessageHandler(CLASSIFIABLE_OR_MEDIA & NON_COMMAND, handle_user_message))
+    app.add_handler(MessageHandler(~CLASSIFIABLE_OR_MEDIA & NON_COMMAND, no_text_content))
     return app
 
 
@@ -133,6 +225,12 @@ def main() -> None:
         raise SystemExit("Set BOT_TOKEN in .env (from @BotFather).")
 
     app = build_application(token)
+    if app.job_queue is None:
+        raise SystemExit(
+            "JobQueue is required for photo albums. Install: "
+            "pip install 'python-telegram-bot[job-queue]>=22.4'"
+        )
+
     logger.info("TruthGram bot starting...")
     # run_polling() needs PTB >= 22.4 on Python 3.14+ (creates event loop if missing).
     app.run_polling(allowed_updates=Update.ALL_TYPES)

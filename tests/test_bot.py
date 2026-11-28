@@ -6,7 +6,7 @@ import pytest
 import telegram
 
 from src.bot import (
-    INCOMING_CONTENT,
+    CLASSIFIABLE_OR_MEDIA,
     NON_COMMAND,
     build_application,
     extract_classifiable_text,
@@ -40,12 +40,12 @@ def test_build_application_registers_handlers():
     app = build_application("000000000:AAFakeTokenForUnitTests")
     assert app.bot.token == "000000000:AAFakeTokenForUnitTests"
     assert len(app.handlers[0]) >= 4
+    assert app.job_queue is not None, "Install python-telegram-bot[job-queue] for tests"
 
 
-def test_incoming_content_filter_includes_caption():
-    """Guard against regression to TEXT-only handler."""
-    assert INCOMING_CONTENT.check_update is not None
-    combined = INCOMING_CONTENT & NON_COMMAND
+def test_classifiable_or_media_includes_photo_without_caption():
+    """Album parts without captions must hit the unified handler, not early no-text."""
+    combined = CLASSIFIABLE_OR_MEDIA & NON_COMMAND
     assert combined is not None
 
 

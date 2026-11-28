@@ -150,7 +150,7 @@ pytest
 | Predict one post | `python -m src.predict "your text here"` |
 | Run tests | `pytest` |
 | Scrape channels | Copy `.env.example` → `.env`, then `python -m src.collect` |
-| Run bot | Set `BOT_TOKEN` in `.env`, then `python -m src.bot` (handles text **and media captions**) |
+| Run bot | Set `BOT_TOKEN` in `.env`, then `python -m src.bot` (text, captions, **multi-photo albums**) |
 
 ### Telegram credentials (owner only)
 
