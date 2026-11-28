@@ -14,6 +14,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 
+from src.explain import PredictionExplanation, explain_from_meta
 from src.preprocess import clean_text
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,23 +30,9 @@ def load_model(model_path: Path | None = None) -> dict:
     return joblib.load(path)
 
 
-def predict_text(text: str, model_path: Path | None = None) -> tuple[str, float]:
-    """
-    Predict label and confidence for fake class probability where available.
-
-    Returns:
-        (label, confidence) where confidence is in [0, 1] for the predicted class.
-    """
-    meta = load_model(model_path)
-    pipeline = meta["pipeline"]
-    cleaned = clean_text(text)
-    if not cleaned:
-        return "unknown", 0.0
-
-    pred = pipeline.predict([cleaned])[0]
-    conf = 0.5
-
+def _confidence_from_pipeline(pipeline, cleaned: str, pred: str) -> float:
     clf = pipeline.named_steps["clf"]
+    conf = 0.5
     if hasattr(clf, "predict_proba"):
         proba = pipeline.predict_proba([cleaned])[0]
         classes = list(clf.classes_)
@@ -54,7 +41,6 @@ def predict_text(text: str, model_path: Path | None = None) -> tuple[str, float]
     elif hasattr(clf, "decision_function"):
         scores = pipeline.decision_function([cleaned])[0]
         if np.ndim(scores) == 0:
-            # binary: map score to pseudo-probability via sigmoid
             conf = float(1 / (1 + np.exp(-scores))) if pred == "fake" else float(
                 1 / (1 + np.exp(scores))
             )
@@ -63,8 +49,41 @@ def predict_text(text: str, model_path: Path | None = None) -> tuple[str, float]
             proba = exp_s / exp_s.sum()
             idx = list(clf.classes_).index(pred)
             conf = float(proba[idx])
+    return conf
 
-    return str(pred), conf
+
+def analyze_text(text: str, model_path: Path | None = None) -> PredictionExplanation:
+    """
+    Predict label, confidence, and (when possible) token-level reasoning.
+    """
+    meta = load_model(model_path)
+    pipeline = meta["pipeline"]
+    cleaned = clean_text(text)
+    if not cleaned:
+        return PredictionExplanation(
+            label="unknown",
+            confidence=0.0,
+            terms_fake=(),
+            terms_real=(),
+            summary="No text left after preprocessing.",
+            explainable=False,
+        )
+
+    pred = pipeline.predict([cleaned])[0]
+    label = str(pred)
+    conf = _confidence_from_pipeline(pipeline, cleaned, label)
+    return explain_from_meta(meta, cleaned, label, conf)
+
+
+def predict_text(text: str, model_path: Path | None = None) -> tuple[str, float]:
+    """
+    Predict label and confidence for fake class probability where available.
+
+    Returns:
+        (label, confidence) where confidence is in [0, 1] for the predicted class.
+    """
+    result = analyze_text(text, model_path)
+    return result.label, result.confidence
 
 
 def format_prediction(label: str, confidence: float) -> str:
@@ -74,6 +93,24 @@ def format_prediction(label: str, confidence: float) -> str:
     if label == "real":
         return f"✅ Likely REAL ({pct:.0f}%)"
     return f"❓ Unknown ({pct:.0f}%)"
+
+
+def _quote_terms(terms: tuple[str, ...]) -> str:
+    if not terms:
+        return "(none matched strongly in this post)"
+    return ", ".join(f'"{t}"' for t in terms)
+
+
+def format_prediction_with_reasoning(result: PredictionExplanation) -> str:
+    """Plain-text block for bot and CLI (no Telegram Markdown)."""
+    lines = [format_prediction(result.label, result.confidence), "", "Why:"]
+    if result.explainable:
+        lines.append(f"Words pushing toward FAKE: {_quote_terms(result.terms_fake)}")
+        lines.append(f"Words pushing toward REAL: {_quote_terms(result.terms_real)}")
+        lines.append(result.summary)
+    else:
+        lines.append(result.summary)
+    return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -88,16 +125,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.text is None:
-        # Read from stdin if no arg
         if sys.stdin.isatty():
             parser.print_help()
             return 1
         args.text = sys.stdin.read()
 
-    label, conf = predict_text(args.text, args.model)
-    line = format_prediction(label, conf)
-    print(f"{line}")
-    print(f"label={label} confidence={conf:.4f}")
+    result = analyze_text(args.text, args.model)
+    print(format_prediction_with_reasoning(result))
+    print(f"\nlabel={result.label} confidence={result.confidence:.4f}")
     return 0
 
 

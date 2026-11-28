@@ -30,16 +30,12 @@ from src.media_groups import (
     pick_reply_message,
     text_from_message_list,
 )
-from src.predict import format_prediction, predict_text
+from src.predict import analyze_text, format_prediction_with_reasoning
 
 if TYPE_CHECKING:
     from telegram import Message
 
 ROOT = Path(__file__).resolve().parent.parent
-DISCLAIMER = (
-    "\n\n_This is an educational demo, not professional fact-checking. "
-    "Verify important claims with sources like HaqCheck or Ethiopia Check._"
-)
 
 NON_COMMAND = ~filters.COMMAND
 
@@ -87,9 +83,9 @@ def extract_classifiable_text(message: Message | None) -> str | None:
 
 async def reply_with_prediction(message: Message, text: str) -> None:
     try:
-        label, conf = predict_text(text)
-        reply = format_prediction(label, conf) + DISCLAIMER
-        await message.reply_text(reply, parse_mode="Markdown")
+        result = analyze_text(text)
+        reply = format_prediction_with_reasoning(result)
+        await message.reply_text(reply)
     except FileNotFoundError:
         await message.reply_text(
             "Model not found. Train first on the server: python -m src.train"
@@ -196,9 +192,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Send plain text, or forward a channel post (single or multi-photo album).\n"
         "For albums, only the photo that has a caption is used for scoring.\n\n"
         "The model uses TF-IDF + ML trained on sample data; "
-        "accuracy improves with real labeled Ethiopian channel posts."
-        + DISCLAIMER,
-        parse_mode="Markdown",
+        "accuracy improves with real labeled Ethiopian channel posts.",
     )
 
 
