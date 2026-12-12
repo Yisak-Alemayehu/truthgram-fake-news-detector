@@ -16,9 +16,22 @@ import numpy as np
 
 from src.explain import PredictionExplanation, explain_from_meta
 from src.preprocess import clean_text
+from src.trusted_sources import TrustedHit, find_trusted_in_text, format_trusted_reply
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MODEL = ROOT / "models" / "truthgram_model.joblib"
+
+
+def _trusted_explanation(hit: TrustedHit) -> PredictionExplanation:
+    return PredictionExplanation(
+        label="real",
+        confidence=1.0,
+        terms_fake=(),
+        terms_real=(),
+        summary=hit.reason_line,
+        explainable=False,
+        trusted_source=hit.display_name,
+    )
 
 
 def load_model(model_path: Path | None = None) -> dict:
@@ -52,10 +65,23 @@ def _confidence_from_pipeline(pipeline, cleaned: str, pred: str) -> float:
     return conf
 
 
-def analyze_text(text: str, model_path: Path | None = None) -> PredictionExplanation:
+def analyze_text(
+    text: str,
+    model_path: Path | None = None,
+    *,
+    trusted_hit: TrustedHit | None = None,
+) -> PredictionExplanation:
     """
     Predict label, confidence, and (when possible) token-level reasoning.
+
+    If ``trusted_hit`` is set, or the text contains a link/@mention of a
+    configured trusted channel, returns a REAL trusted-source override instead
+    of running the ML model.
     """
+    hit = trusted_hit or find_trusted_in_text(text)
+    if hit is not None:
+        return _trusted_explanation(hit)
+
     meta = load_model(model_path)
     pipeline = meta["pipeline"]
     cleaned = clean_text(text)
@@ -103,6 +129,10 @@ def _quote_terms(terms: tuple[str, ...]) -> str:
 
 def format_prediction_with_reasoning(result: PredictionExplanation) -> str:
     """Plain-text block for bot and CLI (no Telegram Markdown)."""
+    if result.trusted_source:
+        return format_trusted_reply(
+            TrustedHit(username="", display_name=result.trusted_source)
+        )
     lines = [format_prediction(result.label, result.confidence), "", "Why:"]
     if result.explainable:
         lines.append(f"Words pushing toward FAKE: {_quote_terms(result.terms_fake)}")
@@ -114,6 +144,10 @@ def format_prediction_with_reasoning(result: PredictionExplanation) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from dotenv import load_dotenv
+
+    load_dotenv(ROOT / ".env")
+
     parser = argparse.ArgumentParser(description="TruthGram fake news scorer")
     parser.add_argument("text", nargs="?", default=None, help="Post text to classify")
     parser.add_argument(

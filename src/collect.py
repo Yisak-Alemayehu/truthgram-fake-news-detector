@@ -2,7 +2,10 @@
 Telethon-based scraper for recent posts from public Ethiopian Telegram channels.
 
 Outputs CSV files under data/raw/ with columns:
-text, date, channel, views, message_id
+text, date, channel, views, message_id, label
+
+``label`` is prefilled as ``real`` when the scraped channel is listed in
+TRUSTED_CHANNELS (default includes tikvahethiopia); otherwise left empty.
 
 Requires API_ID and API_HASH in .env (from https://my.telegram.org/apps).
 First run prompts for phone login and creates a local .session file (gitignored).
@@ -21,6 +24,8 @@ from dotenv import load_dotenv
 from telethon import TelegramClient
 from telethon.tl.types import Message
 
+from src.trusted_sources import is_trusted_channel, normalize_channel_username
+
 # Project root = parent of src/
 ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = ROOT / "data" / "raw"
@@ -29,7 +34,17 @@ RAW_DIR = ROOT / "data" / "raw"
 def _parse_channels(env_value: str | None) -> list[str]:
     if not env_value:
         return []
-    return [c.strip().lstrip("@") for c in env_value.split(",") if c.strip()]
+    out: list[str] = []
+    for part in env_value.split(","):
+        username = normalize_channel_username(part) or part.strip().lstrip("@")
+        if username:
+            out.append(username)
+    return out
+
+
+def _label_for_channel(channel: str) -> str:
+    """Prefill `real` for TRUSTED_CHANNELS so labeling/training can use the scrape."""
+    return "real" if is_trusted_channel(channel) else ""
 
 
 async def scrape_channel(
@@ -40,6 +55,7 @@ async def scrape_channel(
     """Fetch up to `limit` recent text messages from a public channel username."""
     rows: list[dict] = []
     entity = await client.get_entity(channel)
+    auto_label = _label_for_channel(channel)
     async for message in client.iter_messages(entity, limit=limit):
         if not isinstance(message, Message) or not message.message:
             continue
@@ -56,6 +72,7 @@ async def scrape_channel(
                 "channel": channel,
                 "views": getattr(message, "views", None) or 0,
                 "message_id": message.id,
+                "label": auto_label,
             }
         )
     return rows

@@ -31,6 +31,7 @@ from src.media_groups import (
     text_from_message_list,
 )
 from src.predict import analyze_text, format_prediction_with_reasoning
+from src.trusted_sources import TrustedHit, format_trusted_reply, trusted_hit_from_messages
 
 if TYPE_CHECKING:
     from telegram import Message
@@ -81,9 +82,18 @@ def extract_classifiable_text(message: Message | None) -> str | None:
     return stripped if stripped else None
 
 
-async def reply_with_prediction(message: Message, text: str) -> None:
+async def reply_trusted(message: Message, hit: TrustedHit) -> None:
+    await message.reply_text(format_trusted_reply(hit))
+
+
+async def reply_with_prediction(
+    message: Message,
+    text: str,
+    *,
+    trusted_hit: TrustedHit | None = None,
+) -> None:
     try:
-        result = analyze_text(text)
+        result = analyze_text(text, trusted_hit=trusted_hit)
         reply = format_prediction_with_reasoning(result)
         await message.reply_text(reply)
     except FileNotFoundError:
@@ -101,9 +111,14 @@ async def reply_no_text(message: Message) -> None:
 
 async def handle_single_message(message: Message) -> None:
     """Immediate path when media_group_id is absent."""
+    trusted = trusted_hit_from_messages([message])
     text = extract_classifiable_text(message)
+    if trusted and not text:
+        # Forwarded trusted media with no caption still counts as trusted.
+        await reply_trusted(message, trusted)
+        return
     if text:
-        await reply_with_prediction(message, text)
+        await reply_with_prediction(message, text, trusted_hit=trusted)
     else:
         await reply_no_text(message)
 
@@ -123,9 +138,13 @@ async def flush_media_group(context: ContextTypes.DEFAULT_TYPE) -> None:
     if reply_target is None:
         return
 
+    trusted = trusted_hit_from_messages(messages)
     text = text_from_message_list(messages)
+    if trusted and not text:
+        await reply_trusted(reply_target, trusted)
+        return
     if text:
-        await reply_with_prediction(reply_target, text)
+        await reply_with_prediction(reply_target, text, trusted_hit=trusted)
     else:
         await reply_no_text(reply_target)
 
@@ -191,6 +210,8 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "/help — this help\n\n"
         "Send plain text, or forward a channel post (single or multi-photo album).\n"
         "For albums, only the photo that has a caption is used for scoring.\n\n"
+        "Forwards or links from TRUSTED_CHANNELS (default: Tikvah Ethiopia) "
+        "are marked REAL by rule — that override is not the ML model.\n\n"
         "The model uses TF-IDF + ML trained on sample data; "
         "accuracy improves with real labeled Ethiopian channel posts.",
     )
