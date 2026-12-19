@@ -195,6 +195,21 @@ pytest
 
 Do **not** commit `.env` or `*.session` files.
 
+## Fact-check matching (evidence before word patterns)
+
+The word-pattern model only learns which words appear more often in fake than in real training posts; it cannot check facts. So before it runs, TruthGram looks for the post's claim among fact-checks that people have already done (`src/factcheck_match.py`):
+
+1. **Verified trusted forward** (e.g. a real forward from Tikvah) → REAL (trusted source).
+2. **Strong match (similarity ≥ 50%) with a HaqCheck fact-check** → the verdict follows HaqCheck's rating (False / Altered / Scam → FAKE, True → REAL), with the checked claim and the article link. The model's verdict is still shown as a weaker signal.
+3. **Related match (35–50%)** → shown as "related fact-check you may want to read"; it never changes the verdict.
+4. **No match** → the model's verdict, clearly marked as word patterns only.
+
+Fact-checks come from `python scripts/collect_haqcheck.py` (newest `data/raw/haqcheck_*.csv`, or set `FACTCHECK_PATH`). Matching uses character n-gram TF-IDF, so it handles Amharic word forms, but it only matches within a language and finds close wording better than loose paraphrase. The thresholds were calibrated on 1,180 scraped Telegram posts: at 50% none of them matched a fact-check by chance, while 86% of fact-checked claims embedded in longer, unrelated posts were still found.
+
+**Limitation:** a post that *debunks* a claim uses the same words as the claim, so it can match too; the reply says so.
+
+Explanations hide stopwords (e.g. ላይ, እና, the, of) so that the listed words carry meaning (`src/stopwords.py`).
+
 ## Evaluation method
 
 `src/train.py` is set up so the numbers mean something once real data is in:

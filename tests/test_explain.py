@@ -30,7 +30,7 @@ def test_analyze_includes_reasoning_on_sample_model():
     assert len(result.terms_fake) >= 1
     body = format_prediction_with_reasoning(result)
     assert "Words pushing toward FAKE" in body
-    assert "Why:" in body
+    assert "Why (word patterns):" in body
     assert "_" not in body or "BREAKING" in body  # plain text, no markdown underscore trick
 
 
@@ -45,5 +45,5 @@ def test_analyze_real_post():
 def test_format_special_chars_do_not_use_markdown():
     text = 'BREAKING "_weird_" <angle> [brackets]'
     body = format_prediction_with_reasoning(analyze_text(text))
-    assert "Why:" in body
+    assert "Why (word patterns):" in body
     assert body.count("\n\n\n") == 0

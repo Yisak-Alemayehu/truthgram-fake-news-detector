@@ -12,6 +12,8 @@ from scipy import sparse
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 
+from src.stopwords import is_uninformative
+
 
 @dataclass(frozen=True)
 class PredictionExplanation:
@@ -25,6 +27,13 @@ class PredictionExplanation:
     trusted_source: str | None = None
     # Set when the text links to / mentions a trusted channel (unverified note).
     mentioned_source: str | None = None
+    # Closest human fact-check (src.factcheck_match.FactCheckMatch), if any.
+    factcheck: Any = None
+    # How many fact-checks were searched (0 = no fact-check data available).
+    factchecks_searched: int = 0
+    # The word-pattern model's own verdict, kept when a fact-check decided `label`.
+    model_label: str | None = None
+    model_confidence: float | None = None
 
 
 def _fake_class_sign(clf: LogisticRegression) -> float:
@@ -91,7 +100,7 @@ def _pick_terms(
     for name, _score in ordered:
         term = _display_term(name, cleaned).lower()
         key = term.casefold()
-        if not term or key in seen:
+        if not term or key in seen or is_uninformative(term):
             continue
         seen.add(key)
         out.append(_display_term(name, cleaned))

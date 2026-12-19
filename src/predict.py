@@ -1,5 +1,13 @@
 """
-CLI and library helpers for fake-news prediction using the saved model.
+CLI and library helpers for fake-news prediction.
+
+Order of evidence:
+1. a verified forward from a trusted channel (src.trusted_sources);
+2. a matching claim already checked by HaqCheck (src.factcheck_match): this
+   is human fact-checking evidence and decides the verdict when its rating is
+   clear;
+3. the word-pattern model (TF-IDF + linear classifier): a weaker signal that
+   only reflects wording seen in training data, not facts.
 
 Usage:
     python -m src.predict "Your Telegram post text here"
@@ -14,9 +22,11 @@ from pathlib import Path
 import joblib
 import numpy as np
 
-from src.explain import PredictionExplanation, explain_from_meta
-from src.preprocess import clean_text
 from dataclasses import replace
+
+from src.explain import PredictionExplanation, explain_from_meta
+from src.factcheck_match import FactCheckMatch, find_factcheck, get_index
+from src.preprocess import clean_text
 
 from src.trusted_sources import (
     TrustedHit,
@@ -77,6 +87,7 @@ def analyze_text(
     model_path: Path | None = None,
     *,
     trusted_hit: TrustedHit | None = None,
+    use_factchecks: bool = True,
 ) -> PredictionExplanation:
     """
     Predict label, confidence, and (when possible) token-level reasoning.
@@ -89,7 +100,32 @@ def analyze_text(
     hit = trusted_hit or find_trusted_in_text(text)
     if hit is not None and hit.is_verified:
         return _trusted_explanation(hit)
-    result = _analyze_with_model(text, model_path)
+
+    index = get_index() if use_factchecks else None
+    match = find_factcheck(text) if index is not None else None
+
+    try:
+        result = _analyze_with_model(text, model_path)
+    except FileNotFoundError:
+        if match is None:
+            raise
+        result = PredictionExplanation(
+            label="unknown", confidence=0.0, terms_fake=(), terms_real=(),
+            summary="No trained model found.", explainable=False,
+        )
+
+    result = replace(result, factchecks_searched=len(index) if index is not None else 0)
+    if match is not None and not match.strong:
+        result = replace(result, factcheck=match)
+    elif match is not None:
+        result = replace(
+            result,
+            factcheck=match,
+            model_label=result.label,
+            model_confidence=result.confidence,
+        )
+        if match.verdict_label:
+            result = replace(result, label=match.verdict_label, confidence=match.similarity)
     if hit is not None:
         result = replace(result, mentioned_source=hit.display_name)
     return result
@@ -141,19 +177,77 @@ def _quote_terms(terms: tuple[str, ...]) -> str:
     return ", ".join(f'"{t}"' for t in terms)
 
 
+def _format_related(match: FactCheckMatch) -> list[str]:
+    rating = match.rating or "unclear"
+    return [
+        f"Related fact-check you may want to read (HaqCheck rated: {rating}):",
+        match.title or match.claim[:200],
+        f"{match.url} ({match.date})" if match.date else match.url,
+        "It is only loosely similar to this post, so it did not change the verdict.",
+    ]
+
+
+def _format_factcheck(match: FactCheckMatch) -> list[str]:
+    rating = match.rating or "unclear"
+    if match.verdict_label == "fake":
+        head = f"⚠️ Matches a claim HaqCheck rated {rating.upper()}"
+    elif match.verdict_label == "real":
+        head = "✅ Matches a claim HaqCheck rated TRUE"
+    else:
+        head = f"❓ Matches a claim HaqCheck checked (rating: {rating})"
+    claim = match.claim if len(match.claim) <= 220 else match.claim[:217] + "..."
+    lines = [head, "", f'Checked claim: "{claim}"']
+    if match.title and match.title not in match.claim:
+        lines.append(f"Fact-check: {match.title}")
+    lines.append(f"{match.url} ({match.date})" if match.date else match.url)
+    lines.append(
+        f"Similarity {match.similarity:.0%}. If this post reports the fact-check or "
+        "debunks the claim, the match does not make the post itself false."
+    )
+    return lines
+
+
 def format_prediction_with_reasoning(result: PredictionExplanation) -> str:
     """Plain-text block for bot and CLI (no Telegram Markdown)."""
     if result.trusted_source:
         return format_trusted_reply(
             TrustedHit(username="", display_name=result.trusted_source)
         )
-    lines = [format_prediction(result.label, result.confidence), "", "Why:"]
+    strong = result.factcheck is not None and result.factcheck.strong
+    if strong:
+        lines = _format_factcheck(result.factcheck)
+        lines.append("")
+        if result.model_label and result.model_label != "unknown":
+            lines.append(
+                "Word-pattern model (weaker signal): "
+                + format_prediction(result.model_label, result.model_confidence or 0.0)
+            )
+    else:
+        lines = [format_prediction(result.label, result.confidence)]
+    lines.extend(["", "Model's word patterns:" if strong else "Why (word patterns):"])
     if result.explainable:
         lines.append(f"Words pushing toward FAKE: {_quote_terms(result.terms_fake)}")
         lines.append(f"Words pushing toward REAL: {_quote_terms(result.terms_real)}")
         lines.append(result.summary)
     else:
         lines.append(result.summary)
+    if result.factcheck is not None and not result.factcheck.strong:
+        lines.extend([""] + _format_related(result.factcheck))
+    elif not strong:
+        if result.factchecks_searched:
+            lines.extend(
+                [
+                    "",
+                    f"No matching fact-check found among {result.factchecks_searched} "
+                    "HaqCheck claims. The verdict above comes only from word patterns "
+                    "in the training data; it does not check facts.",
+                ]
+            )
+        else:
+            lines.extend(
+                ["", "Based only on word patterns; no fact-check data is loaded, "
+                 "so no facts were checked."]
+            )
     if result.mentioned_source:
         lines.extend(["", format_mention_note(result.mentioned_source)])
     return "\n".join(lines)
