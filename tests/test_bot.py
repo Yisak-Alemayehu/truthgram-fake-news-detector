@@ -1,5 +1,6 @@
 """Bot helper and handler wiring tests (no live Telegram)."""
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -10,8 +11,10 @@ from src.bot import (
     NON_COMMAND,
     build_application,
     extract_classifiable_text,
+    handle_single_message,
     main,
 )
+from src.trusted_sources import TrustedHit
 
 
 def test_extract_classifiable_text_body():
@@ -61,3 +64,52 @@ def test_main_exits_without_token(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         main()
     assert exc.value.code != 0
+
+
+def test_handle_single_message_trusted_forward_without_text():
+    """Trusted channel forwards with no caption still get a REAL reply."""
+    replies: list[str] = []
+
+    async def fake_reply_text(text):
+        replies.append(text)
+
+    msg = SimpleNamespace(
+        text=None,
+        caption=None,
+        media_group_id=None,
+        forward_origin=SimpleNamespace(
+            chat=SimpleNamespace(username="tikvahethiopia", title="Tikvah Ethiopia")
+        ),
+        forward_from_chat=None,
+        entities=None,
+        caption_entities=None,
+        reply_text=fake_reply_text,
+    )
+    asyncio.run(handle_single_message(msg))
+    assert len(replies) == 1
+    assert "REAL (trusted source)" in replies[0]
+    assert "Tikvah Ethiopia" in replies[0]
+
+
+def test_handle_single_message_passes_trusted_hit(monkeypatch):
+    captured: dict = {}
+
+    async def fake_reply_with_prediction(message, text, *, trusted_hit=None):
+        captured["text"] = text
+        captured["trusted_hit"] = trusted_hit
+
+    monkeypatch.setattr("src.bot.reply_with_prediction", fake_reply_with_prediction)
+
+    msg = SimpleNamespace(
+        text="See https://t.me/tikvahethiopia/5",
+        caption=None,
+        media_group_id=None,
+        forward_origin=None,
+        forward_from_chat=None,
+        entities=None,
+        caption_entities=None,
+    )
+    asyncio.run(handle_single_message(msg))
+    assert captured["text"].startswith("See https://t.me/tikvahethiopia")
+    assert isinstance(captured["trusted_hit"], TrustedHit)
+    assert captured["trusted_hit"].username == "tikvahethiopia"

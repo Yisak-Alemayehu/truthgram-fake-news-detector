@@ -21,6 +21,8 @@ class PredictionExplanation:
     terms_real: tuple[str, ...]
     summary: str
     explainable: bool
+    # Set when a TRUSTED_CHANNELS rule matched (not an ML explanation).
+    trusted_source: str | None = None
 
 
 def _fake_class_sign(clf: LogisticRegression) -> float:

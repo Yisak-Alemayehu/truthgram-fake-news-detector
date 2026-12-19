@@ -73,12 +73,23 @@ truthgram-fake-news-detector/
 │   ├── preprocess.py
 │   ├── train.py
 │   ├── predict.py
+│   ├── trusted_sources.py
 │   └── bot.py
 ├── tests/
 ├── .env.example
 ├── requirements.txt
 └── README.md
 ```
+
+## Trusted sources
+
+Some channels can be listed as **trusted** via `TRUSTED_CHANNELS` in `.env` (comma-separated usernames; default includes `tikvahethiopia` / [Tikvah Ethiopia](https://t.me/tikvahethiopia)).
+
+- **Bot:** a forward from a trusted channel (`forward_origin` / channel username), or text/caption/entities that link to one (`@name`, `t.me/...`, `telegram.me/...`, `t.me/s/...`), is answered as **REAL (trusted source)** with a reason line such as `Source: Tikvah Ethiopia (trusted channel)` instead of the ML score breakdown.
+- **CLI:** `python -m src.predict "..."` applies the same **link** rule when the input text mentions a trusted channel.
+- **Collect / labeling:** scrapes from trusted channels write `label=real` in the raw CSV; `scripts/create_labeling_sheet.py` prefills those rows as `real`.
+
+**Limitation:** this override is a **rule**, not machine learning. A trusted channel can still be wrong; treat the flag as a source prior, not ground truth.
 
 ## Labeling guide
 
@@ -156,7 +167,8 @@ pytest
 
 1. **Telethon (scraping):** [my.telegram.org](https://my.telegram.org/apps) → `API_ID`, `API_HASH`. First `collect` run asks for phone login; creates `truthgram_scraper.session` (gitignored).
 2. **Bot:** Message [@BotFather](https://t.me/BotFather) → `/newbot` → `BOT_TOKEN`.
-3. Set `TELEGRAM_CHANNELS=channel_a,channel_b` (public usernames without `@`).
+3. Set `TELEGRAM_CHANNELS=tikvahethiopia,channel_a,channel_b` (public usernames without `@`).
+4. Optional: set `TRUSTED_CHANNELS=tikvahethiopia` (default if unset). Matching is case-insensitive and accepts `@user` or `t.me` links.
 
 Do **not** commit `.env` or `*.session` files.
 
@@ -185,6 +197,7 @@ Confusion matrix: `reports/confusion_matrix_best.png`.
 
 - Bag-of-words models miss deep semantics and cross-lingual context.
 - Synthetic labels do not reflect Ethiopian politics or breaking events.
+- Trusted-source overrides are deterministic rules, not model evidence.
 - Scraping is limited to **public** channels; respect Telegram ToS and privacy law.
 - No multimodal checks (images, video deepfakes).
 
