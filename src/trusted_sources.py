@@ -1,9 +1,13 @@
 """
 Configurable trusted Telegram channels for TruthGram.
 
-Trusted-source matches are a deterministic rule override (not ML). A trusted
-channel can still be wrong; this only short-circuits scoring when a post is
-forwarded from or links to a listed channel username.
+Trusted-source matches are a deterministic rule (not ML). A trusted channel can
+still be wrong.
+
+Only a genuine forward (Telegram's ``forward_origin``) short-circuits scoring:
+the sender cannot fake it. A link or @mention in the text is just a string that
+anyone can paste into a fake post, so it is reported as a note while the ML
+model still scores the post.
 """
 
 from __future__ import annotations
@@ -59,6 +63,13 @@ class TrustedHit:
 
     username: str
     display_name: str
+    # "forward": verified Telegram forward origin (can override the model).
+    # "mention": link / @mention in the text (unverifiable; note only).
+    via: str = "forward"
+
+    @property
+    def is_verified(self) -> bool:
+        return self.via == "forward"
 
     @property
     def reason_line(self) -> str:
@@ -176,7 +187,11 @@ def find_trusted_in_text(
     )
     for username in extract_channel_usernames_from_text(text):
         if username in trusted_set:
-            return TrustedHit(username=username, display_name=display_name_for(username))
+            return TrustedHit(
+                username=username,
+                display_name=display_name_for(username),
+                via="mention",
+            )
     return None
 
 
@@ -251,7 +266,8 @@ def trusted_hit_from_message(
     """
     Detect a trusted source from forward origin and/or text/caption/entities.
 
-    Prefer forward origin when present (channel forwards are the primary case).
+    Forward origin wins and yields a verified hit (``via="forward"``). Links or
+    mentions yield an unverified hit (``via="mention"``).
     """
     if message is None:
         return None
@@ -285,12 +301,24 @@ def trusted_hit_from_messages(
     messages: Iterable[Message | None],
     trusted: Iterable[str] | None = None,
 ) -> TrustedHit | None:
-    """First trusted hit across album parts (forward or link)."""
+    """Best trusted hit across album parts: a verified forward beats a mention."""
+    fallback: TrustedHit | None = None
     for message in messages:
         hit = trusted_hit_from_message(message, trusted)
-        if hit:
+        if hit is None:
+            continue
+        if hit.is_verified:
             return hit
-    return None
+        fallback = fallback or hit
+    return fallback
+
+
+def format_mention_note(display_name: str) -> str:
+    """Note shown when a post only links to / mentions a trusted channel."""
+    return (
+        f"Note: mentions {display_name}, but a link alone does not prove the post "
+        "came from there. Forward the original post to verify the source."
+    )
 
 
 def format_trusted_reply(hit: TrustedHit) -> str:

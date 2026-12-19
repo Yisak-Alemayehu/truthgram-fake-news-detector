@@ -1,0 +1,354 @@
+{
+  "data_path": "/home/yisakalemayehu/truthgram-fake-news-detector/data/sample_dataset.csv",
+  "n_samples": 163,
+  "n_train": 130,
+  "n_test": 33,
+  "split": "random",
+  "languages_kept": "all",
+  "language_table": {
+    "fake": {
+      "am": 32,
+      "en": 49,
+      "total": 81
+    },
+    "real": {
+      "am": 34,
+      "en": 48,
+      "total": 82
+    },
+    "total": {
+      "am": 66,
+      "en": 97,
+      "total": 163
+    }
+  },
+  "best_model": "logistic_regression",
+  "test_metrics": {
+    "model": "logistic_regression",
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "by_language": {
+      "am": {
+        "n": 16,
+        "n_fake": 8,
+        "n_real": 8,
+        "accuracy": 1.0,
+        "f1": 1.0
+      },
+      "en": {
+        "n": 17,
+        "n_fake": 8,
+        "n_real": 9,
+        "accuracy": 1.0,
+        "f1": 1.0
+      }
+    }
+  },
+  "baseline_metrics": {
+    "model": "baseline_majority",
+    "accuracy": 0.48484848484848486,
+    "precision": 0.48484848484848486,
+    "recall": 1.0,
+    "f1": 0.6530612244897959,
+    "by_language": {
+      "am": {
+        "n": 16,
+        "n_fake": 8,
+        "n_real": 8,
+        "accuracy": 0.5,
+        "f1": 0.6666666666666666
+      },
+      "en": {
+        "n": 17,
+        "n_fake": 8,
+        "n_real": 9,
+        "accuracy": 0.47058823529411764,
+        "f1": 0.64
+      }
+    }
+  },
+  "language_baseline_metrics": {
+    "model": "baseline_language",
+    "accuracy": 0.48484848484848486,
+    "precision": 0.47058823529411764,
+    "recall": 0.5,
+    "f1": 0.48484848484848486,
+    "by_language": {
+      "am": {
+        "n": 16,
+        "n_fake": 8,
+        "n_real": 8,
+        "accuracy": 0.5,
+        "f1": 0.0
+      },
+      "en": {
+        "n": 17,
+        "n_fake": 8,
+        "n_real": 9,
+        "accuracy": 0.47058823529411764,
+        "f1": 0.64
+      }
+    }
+  },
+  "all_models": [
+    {
+      "model": "baseline_majority",
+      "accuracy": 0.48484848484848486,
+      "precision": 0.48484848484848486,
+      "recall": 1.0,
+      "f1": 0.6530612244897959,
+      "by_language": {
+        "am": {
+          "n": 16,
+          "n_fake": 8,
+          "n_real": 8,
+          "accuracy": 0.5,
+          "f1": 0.6666666666666666
+        },
+        "en": {
+          "n": 17,
+          "n_fake": 8,
+          "n_real": 9,
+          "accuracy": 0.47058823529411764,
+          "f1": 0.64
+        }
+      }
+    },
+    {
+      "model": "baseline_language",
+      "accuracy": 0.48484848484848486,
+      "precision": 0.47058823529411764,
+      "recall": 0.5,
+      "f1": 0.48484848484848486,
+      "by_language": {
+        "am": {
+          "n": 16,
+          "n_fake": 8,
+          "n_real": 8,
+          "accuracy": 0.5,
+          "f1": 0.0
+        },
+        "en": {
+          "n": 17,
+          "n_fake": 8,
+          "n_real": 9,
+          "accuracy": 0.47058823529411764,
+          "f1": 0.64
+        }
+      }
+    },
+    {
+      "model": "logistic_regression",
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "by_language": {
+        "am": {
+          "n": 16,
+          "n_fake": 8,
+          "n_real": 8,
+          "accuracy": 1.0,
+          "f1": 1.0
+        },
+        "en": {
+          "n": 17,
+          "n_fake": 8,
+          "n_real": 9,
+          "accuracy": 1.0,
+          "f1": 1.0
+        }
+      }
+    },
+    {
+      "model": "multinomial_nb",
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "by_language": {
+        "am": {
+          "n": 16,
+          "n_fake": 8,
+          "n_real": 8,
+          "accuracy": 1.0,
+          "f1": 1.0
+        },
+        "en": {
+          "n": 17,
+          "n_fake": 8,
+          "n_real": 9,
+          "accuracy": 1.0,
+          "f1": 1.0
+        }
+      }
+    },
+    {
+      "model": "linear_svm",
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "by_language": {
+        "am": {
+          "n": 16,
+          "n_fake": 8,
+          "n_real": 8,
+          "accuracy": 1.0,
+          "f1": 1.0
+        },
+        "en": {
+          "n": 17,
+          "n_fake": 8,
+          "n_real": 9,
+          "accuracy": 1.0,
+          "f1": 1.0
+        }
+      }
+    }
+  ],
+  "cross_validation": [
+    {
+      "model": "baseline_majority",
+      "folds": 5,
+      "accuracy_mean": 0.4909090909090909,
+      "accuracy_std": 0.007422696190252049,
+      "precision_mean": 0.19393939393939394,
+      "precision_std": 0.23752627808806578,
+      "recall_mean": 0.4,
+      "recall_std": 0.48989794855663565,
+      "f1_mean": 0.26122448979591834,
+      "f1_std": 0.31993335415943547,
+      "by_language": {
+        "am": {
+          "n": 66,
+          "n_fake": 32,
+          "n_real": 34,
+          "accuracy": 0.4696969696969697,
+          "f1": 0.4067796610169492
+        },
+        "en": {
+          "n": 97,
+          "n_fake": 49,
+          "n_real": 48,
+          "accuracy": 0.5051546391752577,
+          "f1": 0.45454545454545453
+        }
+      }
+    },
+    {
+      "model": "baseline_language",
+      "folds": 5,
+      "accuracy_mean": 0.45397727272727273,
+      "accuracy_std": 0.02157428919075476,
+      "precision_mean": 0.43473009446693656,
+      "precision_std": 0.04501990512726153,
+      "recall_mean": 0.40588235294117647,
+      "recall_std": 0.13942696616054429,
+      "f1_mean": 0.4121452407436834,
+      "f1_std": 0.1005301717389756,
+      "by_language": {
+        "am": {
+          "n": 66,
+          "n_fake": 32,
+          "n_real": 34,
+          "accuracy": 0.4393939393939394,
+          "f1": 0.3018867924528302
+        },
+        "en": {
+          "n": 97,
+          "n_fake": 49,
+          "n_real": 48,
+          "accuracy": 0.4639175257731959,
+          "f1": 0.49019607843137253
+        }
+      }
+    },
+    {
+      "model": "logistic_regression",
+      "folds": 5,
+      "accuracy_mean": 1.0,
+      "accuracy_std": 0.0,
+      "precision_mean": 1.0,
+      "precision_std": 0.0,
+      "recall_mean": 1.0,
+      "recall_std": 0.0,
+      "f1_mean": 1.0,
+      "f1_std": 0.0,
+      "by_language": {
+        "am": {
+          "n": 66,
+          "n_fake": 32,
+          "n_real": 34,
+          "accuracy": 1.0,
+          "f1": 1.0
+        },
+        "en": {
+          "n": 97,
+          "n_fake": 49,
+          "n_real": 48,
+          "accuracy": 1.0,
+          "f1": 1.0
+        }
+      }
+    },
+    {
+      "model": "multinomial_nb",
+      "folds": 5,
+      "accuracy_mean": 1.0,
+      "accuracy_std": 0.0,
+      "precision_mean": 1.0,
+      "precision_std": 0.0,
+      "recall_mean": 1.0,
+      "recall_std": 0.0,
+      "f1_mean": 1.0,
+      "f1_std": 0.0,
+      "by_language": {
+        "am": {
+          "n": 66,
+          "n_fake": 32,
+          "n_real": 34,
+          "accuracy": 1.0,
+          "f1": 1.0
+        },
+        "en": {
+          "n": 97,
+          "n_fake": 49,
+          "n_real": 48,
+          "accuracy": 1.0,
+          "f1": 1.0
+        }
+      }
+    },
+    {
+      "model": "linear_svm",
+      "folds": 5,
+      "accuracy_mean": 1.0,
+      "accuracy_std": 0.0,
+      "precision_mean": 1.0,
+      "precision_std": 0.0,
+      "recall_mean": 1.0,
+      "recall_std": 0.0,
+      "f1_mean": 1.0,
+      "f1_std": 0.0,
+      "by_language": {
+        "am": {
+          "n": 66,
+          "n_fake": 32,
+          "n_real": 34,
+          "accuracy": 1.0,
+          "f1": 1.0
+        },
+        "en": {
+          "n": 97,
+          "n_fake": 49,
+          "n_real": 48,
+          "accuracy": 1.0,
+          "f1": 1.0
+        }
+      }
+    }
+  ]
+}

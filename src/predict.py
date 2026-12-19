@@ -16,7 +16,14 @@ import numpy as np
 
 from src.explain import PredictionExplanation, explain_from_meta
 from src.preprocess import clean_text
-from src.trusted_sources import TrustedHit, find_trusted_in_text, format_trusted_reply
+from dataclasses import replace
+
+from src.trusted_sources import (
+    TrustedHit,
+    find_trusted_in_text,
+    format_mention_note,
+    format_trusted_reply,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MODEL = ROOT / "models" / "truthgram_model.joblib"
@@ -74,14 +81,21 @@ def analyze_text(
     """
     Predict label, confidence, and (when possible) token-level reasoning.
 
-    If ``trusted_hit`` is set, or the text contains a link/@mention of a
-    configured trusted channel, returns a REAL trusted-source override instead
-    of running the ML model.
+    A verified trusted forward (``trusted_hit.via == "forward"``) returns a REAL
+    trusted-source override without running the model. A link/@mention of a
+    trusted channel does NOT override: anyone can paste a link into a fake
+    post. The model still scores it and the result carries a note.
     """
     hit = trusted_hit or find_trusted_in_text(text)
-    if hit is not None:
+    if hit is not None and hit.is_verified:
         return _trusted_explanation(hit)
+    result = _analyze_with_model(text, model_path)
+    if hit is not None:
+        result = replace(result, mentioned_source=hit.display_name)
+    return result
 
+
+def _analyze_with_model(text: str, model_path: Path | None) -> PredictionExplanation:
     meta = load_model(model_path)
     pipeline = meta["pipeline"]
     cleaned = clean_text(text)
@@ -140,6 +154,8 @@ def format_prediction_with_reasoning(result: PredictionExplanation) -> str:
         lines.append(result.summary)
     else:
         lines.append(result.summary)
+    if result.mentioned_source:
+        lines.extend(["", format_mention_note(result.mentioned_source)])
     return "\n".join(lines)
 
 

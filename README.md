@@ -85,45 +85,66 @@ truthgram-fake-news-detector/
 
 Some channels can be listed as **trusted** via `TRUSTED_CHANNELS` in `.env` (comma-separated usernames; default includes `tikvahethiopia` / [Tikvah Ethiopia](https://t.me/tikvahethiopia)).
 
-- **Bot:** a forward from a trusted channel (`forward_origin` / channel username), or text/caption/entities that link to one (`@name`, `t.me/...`, `telegram.me/...`, `t.me/s/...`), is answered as **REAL (trusted source)** with a reason line such as `Source: Tikvah Ethiopia (trusted channel)` instead of the ML score breakdown.
-- **CLI:** `python -m src.predict "..."` applies the same **link** rule when the input text mentions a trusted channel.
+- **Bot:** a genuine **forward** from a trusted channel (Telegram's `forward_origin`, which the sender cannot fake) is answered as **REAL (trusted source)** with a reason line such as `Source: Tikvah Ethiopia (trusted channel)` instead of the ML score breakdown.
+- **Links and mentions do not override the model.** Anyone can paste `t.me/tikvahethiopia` or `@tikvahethiopia` into a fake post, so the model still scores it and the reply adds a note that the link alone doesn't prove the source.
+- **CLI:** `python -m src.predict "..."` only sees text, so it never overrides; it adds the same note when a trusted channel is mentioned.
 - **Collect / labeling:** scrapes from trusted channels write `label=real` in the raw CSV; `scripts/create_labeling_sheet.py` prefills those rows as `real`.
 
 **Limitation:** this override is a **rule**, not machine learning. A trusted channel can still be wrong; treat the flag as a source prior, not ground truth.
 
 ## Labeling guide
 
-### CSV schema
+### Sheet columns
 
-| Column | Description |
-|--------|-------------|
-| `text` | Full post body (Amharic, English, or mixed) |
-| `label` | `real` or `fake` (lowercase) |
+`python scripts/create_labeling_sheet.py` writes `data/labeled/labeling_sheet.csv`:
 
-Example:
+| Column | Filled by | Description |
+|--------|-----------|-------------|
+| `text` | script | Full post body (Amharic, English, or mixed) |
+| `channel`, `date` | script | Used by `--split channel` / `--split date` |
+| `post_url` | script | `t.me` link to open the original post |
+| `suggested_label` | script | `real` for `TRUSTED_CHANNELS` posts. **A hint only**; training ignores it |
+| `label` | **you** | `real`, `fake`, or blank (blank rows are skipped by training) |
+| `rating` | you | HaqCheck-style rating, when a fact-check exists |
+| `source_url` | you | Evidence link (fact-check article, official statement) |
+| `note` | you | Anything useful (why you chose the label, doubts) |
 
-```csv
-text,label
-"According to the ministry press release...",real
-"BREAKING!!! Share before deleted!!!",fake
+Re-running the script after a new scrape is safe: labels you already filled in are kept, and new posts are appended at the end.
+
+### Rating → label rules
+
+Labels come from **evidence**, never from writing style. Use [HaqCheck](https://haqcheck.org/) (every rating is cross-checked by a research editor; disagreements go to a team vote) and Ethiopia Check, plus primary sources.
+
+| Fact-check rating | `label` | Why |
+|-------------------|---------|-----|
+| False | `fake` | Inaccurate per best available evidence (incl. false context, fabricated) |
+| Altered | `fake` | Manipulated photo / video / audio |
+| Scam | `fake` | Built to deceive (keep `rating=Scam` so scams can be analyzed separately) |
+| True | `real` | Verified; especially valuable because it matches the fakes' topics |
+| Misleading | blank | Partly accurate; keep the `rating`, optionally test as `fake` in a separate experiment |
+| Partly False | blank | Mix of true and false by definition |
+| Satire | blank | Not intended to deceive |
+
+Rules of thumb:
+
+- **Label each post on its own.** Never label a whole channel `fake` (or `real`): the model would learn the channel's style instead of truthfulness.
+- **No evidence, no label.** Opinion, commentary, ads, greetings and anything you are unsure about stay blank. A blank row costs nothing; a wrong label hurts.
+- **Don't label by "red flags"** such as all-caps or "share before deleted". If those decide the label, the model just learns your rule back and its scores mean nothing.
+- Always fill `source_url` for `fake` rows, so every fake label can be checked.
+
+### Fake examples from HaqCheck
+
+Few scraped posts can be *proven* fake, so `python scripts/collect_haqcheck.py` collects HaqCheck's fact-checks (English, Amharic, Afaan Oromo, Tigrinya) through its public WordPress API and writes `data/raw/haqcheck_YYYYMMDD.csv`. Re-run `scripts/create_labeling_sheet.py` to append them.
+
+- `rating` is read from each article's conclusion and the exact sentence is kept in `rating_evidence`, so every rating can be checked; it is left blank when no clear verdict is found. The rating maps to `suggested_label` with the table above.
+- `text_source=quote` means `text` is the claim's own words quoted in the article. `text_source=lead` means it is HaqCheck's opening paragraph. **Prefer `quote` rows for training**: lead paragraphs are written in fact-checker style ("A Facebook post claimed…"), and a model trained on them can learn "fact-check wording = fake" instead of anything about the claims.
+- HaqCheck rates very few claims True, so the `real` side still comes from news channels. Every HaqCheck row has `channel=haqcheck`, so `--split channel` would put all of them on one side; use `--split random` or `--split date` with this data.
+
+### Train on the sheet
+
+```bash
+python -m src.train --data data/labeled/labeling_sheet.csv --split channel   # or --split date
 ```
-
-### Workflow
-
-1. Scrape: `python -m src.collect` (needs Telethon credentials).
-2. Create sheet: `python scripts/create_labeling_sheet.py`
-3. Open `data/labeled/labeling_sheet.csv` in Excel or Google Sheets.
-4. For each row, assign `real` or `fake` using evidence:
-   - **HaqCheck** and **Ethiopia Check** for debunks and verified stories.
-   - Primary sources (government portals, reputable outlets), not anonymous forwards.
-   - Red flags for `fake`: all-caps urgency, “share before deleted,” unverified “leaks,” miracle cures.
-5. Save as e.g. `data/labeled/posts_labeled.csv` and train:
-
-   ```bash
-   set TRAIN_DATA_PATH=data/labeled/posts_labeled.csv   # Windows CMD
-   export TRAIN_DATA_PATH=data/labeled/posts_labeled.csv  # Linux/macOS
-   python -m src.train
-   ```
 
 Never commit rows with personal data or secrets.
 
@@ -158,9 +179,11 @@ pytest
 | Task | Command |
 |------|---------|
 | Train on sample data | `python -m src.train` |
+| Train with a channel / date hold-out | `python -m src.train --data data/labeled/labeling_sheet.csv --split channel` (or `--split date`) |
 | Predict one post | `python -m src.predict "your text here"` |
 | Run tests | `pytest` |
 | Scrape channels | Copy `.env.example` → `.env`, then `python -m src.collect` |
+| Collect HaqCheck fact-checks | `python scripts/collect_haqcheck.py` (writes `data/raw/haqcheck_*.csv`) |
 | Run bot | Set `BOT_TOKEN` in `.env`, then `python -m src.bot` (text, captions, **multi-photo albums**) |
 
 ### Telegram credentials (owner only)
@@ -172,9 +195,21 @@ pytest
 
 Do **not** commit `.env` or `*.session` files.
 
+## Evaluation method
+
+`src/train.py` is set up so the numbers mean something once real data is in:
+
+- **De-duplication before splitting.** Posts that are identical after cleaning are kept once; posts labelled both `real` and `fake` are dropped. This stops the test set from containing copies of training posts.
+- **Split modes (`--split`).** `random` (stratified), `channel` (no channel appears in both train and test, so the model can't win by recognizing a channel's style), `date` (train on older posts, test on the newest 20%).
+- **Cross-validation.** 5-fold CV (grouped by channel for `--split channel`) reports mean ± std for every model.
+- **Majority-class baseline.** A classifier that always predicts the most common label is reported next to the real models; anything worth reporting must clearly beat it.
+- All metrics are written to `reports/metrics.json`.
+
+Labeling sheets keep the `channel` and `date` columns from scraping so these splits work on real data.
+
 ## Results on sample data (hold-out 20% test split)
 
-Trained on `data/sample_dataset.csv` (320 synthetic rows). All three models tied on F1; **Logistic Regression** was saved as the default artifact.
+Trained on `data/sample_dataset.csv`: 320 synthetic rows, of which only **163 are unique** after de-duplication. All three models tied on F1 (5-fold CV: 1.000 ± 0.000; majority baseline accuracy ≈ 0.49); **Logistic Regression** was saved as the default artifact.
 
 | Model | Accuracy | Precision (fake) | Recall (fake) | F1 (fake) |
 |-------|----------|------------------|---------------|-----------|
@@ -182,7 +217,7 @@ Trained on `data/sample_dataset.csv` (320 synthetic rows). All three models tied
 | Multinomial Naive Bayes | 1.000 | 1.000 | 1.000 | 1.000 |
 | Linear SVM | 1.000 | 1.000 | 1.000 | 1.000 |
 
-High scores are expected on templated synthetic data. Real channel data will be noisier; report honest metrics after labeling.
+A perfect score here **does not show the model detects misinformation**. The synthetic posts come from a handful of templates, and the fake templates use sensational wording the real ones never do, so any bag-of-words model separates them. Treat this as proof the pipeline runs end to end; report `--split channel` or `--split date` results on real labeled posts.
 
 Confusion matrix: `reports/confusion_matrix_best.png`.
 

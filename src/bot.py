@@ -113,7 +113,7 @@ async def handle_single_message(message: Message) -> None:
     """Immediate path when media_group_id is absent."""
     trusted = trusted_hit_from_messages([message])
     text = extract_classifiable_text(message)
-    if trusted and not text:
+    if trusted and trusted.is_verified and not text:
         # Forwarded trusted media with no caption still counts as trusted.
         await reply_trusted(message, trusted)
         return
@@ -140,7 +140,7 @@ async def flush_media_group(context: ContextTypes.DEFAULT_TYPE) -> None:
 
     trusted = trusted_hit_from_messages(messages)
     text = text_from_message_list(messages)
-    if trusted and not text:
+    if trusted and trusted.is_verified and not text:
         await reply_trusted(reply_target, trusted)
         return
     if text:

@@ -23,6 +23,8 @@ class PredictionExplanation:
     explainable: bool
     # Set when a TRUSTED_CHANNELS rule matched (not an ML explanation).
     trusted_source: str | None = None
+    # Set when the text links to / mentions a trusted channel (unverified note).
+    mentioned_source: str | None = None
 
 
 def _fake_class_sign(clf: LogisticRegression) -> float:

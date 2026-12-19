@@ -61,6 +61,8 @@ def test_ptb_version_python314_compat():
 
 def test_main_exits_without_token(monkeypatch):
     monkeypatch.delenv("BOT_TOKEN", raising=False)
+    # Don't let a developer's real .env re-inject BOT_TOKEN and start live polling.
+    monkeypatch.setattr("src.bot.load_dotenv", lambda *_a, **_k: False)
     with pytest.raises(SystemExit) as exc:
         main()
     assert exc.value.code != 0
@@ -113,3 +115,4 @@ def test_handle_single_message_passes_trusted_hit(monkeypatch):
     assert captured["text"].startswith("See https://t.me/tikvahethiopia")
     assert isinstance(captured["trusted_hit"], TrustedHit)
     assert captured["trusted_hit"].username == "tikvahethiopia"
+    assert captured["trusted_hit"].via == "mention"

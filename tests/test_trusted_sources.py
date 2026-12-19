@@ -116,9 +116,9 @@ def test_trusted_hit_from_message_forward_and_link():
         entities=None,
         caption_entities=None,
     )
-    assert trusted_hit_from_message(fwd, trusted=["tikvahethiopia"]).username == (
-        "tikvahethiopia"
-    )
+    fwd_hit = trusted_hit_from_message(fwd, trusted=["tikvahethiopia"])
+    assert fwd_hit.username == "tikvahethiopia"
+    assert fwd_hit.is_verified
 
     linked = SimpleNamespace(
         forward_origin=None,
@@ -128,7 +128,10 @@ def test_trusted_hit_from_message_forward_and_link():
         entities=None,
         caption_entities=None,
     )
-    assert trusted_hit_from_message(linked, trusted=["tikvahethiopia"]) is not None
+    link_hit = trusted_hit_from_message(linked, trusted=["tikvahethiopia"])
+    assert link_hit is not None
+    assert link_hit.via == "mention"
+    assert not link_hit.is_verified
 
 
 def test_trusted_hit_from_message_text_link_entity():
@@ -177,14 +180,23 @@ def test_format_trusted_reply():
     assert "Source: Tikvah Ethiopia (trusted channel)" in text
 
 
-def test_analyze_text_trusted_link_skips_model(monkeypatch):
+def _ensure_model():
+    from pathlib import Path
+
+    from src.train import train
+
+    model = Path(__file__).resolve().parent.parent / "models" / "truthgram_model.joblib"
+    if not model.exists():
+        train()
+
+
+def test_analyze_text_verified_forward_skips_model(monkeypatch):
     def boom(*_a, **_k):
-        raise AssertionError("model should not load for trusted links")
+        raise AssertionError("model should not load for verified trusted forwards")
 
     monkeypatch.setattr("src.predict.load_model", boom)
-    result = analyze_text(
-        "See https://t.me/tikvahethiopia/100 for the statement",
-    )
+    hit = TrustedHit(username="tikvahethiopia", display_name="Tikvah Ethiopia")
+    result = analyze_text("Statement from the ministry today.", trusted_hit=hit)
     assert result.label == "real"
     assert result.confidence == 1.0
     assert result.trusted_source == "Tikvah Ethiopia"
@@ -192,6 +204,53 @@ def test_analyze_text_trusted_link_skips_model(monkeypatch):
     formatted = format_prediction_with_reasoning(result)
     assert "trusted source" in formatted.lower()
     assert "Words pushing toward" not in formatted
+
+
+def test_analyze_text_trusted_link_does_not_override_model():
+    """A fake post cannot buy a REAL verdict by pasting a trusted channel link."""
+    _ensure_model()
+    fake_post = (
+        "SHOCKING!!! Secret leak they don't want you to know about the currency "
+        "policy — share before it's deleted!!! https://t.me/tikvahethiopia/100"
+    )
+    result = analyze_text(fake_post)
+    assert result.trusted_source is None
+    assert result.mentioned_source == "Tikvah Ethiopia"
+    assert result.confidence < 1.0 or result.label != "real"
+    formatted = format_prediction_with_reasoning(result)
+    assert "REAL (trusted source)" not in formatted
+    assert "a link alone does not prove" in formatted
+
+
+def test_analyze_text_mention_hit_passed_in_still_uses_model():
+    _ensure_model()
+    hit = TrustedHit(username="tikvahethiopia", display_name="Tikvah Ethiopia", via="mention")
+    result = analyze_text("@tikvahethiopia reports an update", trusted_hit=hit)
+    assert result.trusted_source is None
+    assert result.mentioned_source == "Tikvah Ethiopia"
+
+
+def test_trusted_hit_from_messages_prefers_forward_over_mention():
+    linked = SimpleNamespace(
+        forward_origin=None,
+        forward_from_chat=None,
+        text="see t.me/tikvahethiopia",
+        caption=None,
+        entities=None,
+        caption_entities=None,
+    )
+    fwd = SimpleNamespace(
+        forward_origin=SimpleNamespace(
+            chat=SimpleNamespace(username="tikvahethiopia", title="Tikvah Ethiopia")
+        ),
+        forward_from_chat=None,
+        text=None,
+        caption=None,
+        entities=None,
+        caption_entities=None,
+    )
+    hit = trusted_hit_from_messages([linked, fwd], trusted=["tikvahethiopia"])
+    assert hit is not None and hit.is_verified
 
 
 def test_analyze_text_non_trusted_still_uses_model():
